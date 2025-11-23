@@ -223,6 +223,11 @@ class DNSManager {
         }
     }
 
+    private func executeAdminScript(commands: [String], completion: @escaping (Bool) -> Void) {
+        let fullCommand = commands.joined(separator: " ; ")
+        executeAdminScript(command: fullCommand, completion: completion)
+    }
+
 
     func setDNS(servers: [String], completion: @escaping (Bool) -> Void) {
         let services = findActiveServices()
@@ -310,17 +315,12 @@ class DNSManager {
         var commands: [String] = []
         // Command to remove any custom resolver configuration
         commands.append("/bin/rm -f /etc/resolver/custom")
-
         for service in services {
-            let command = "/usr/sbin/networksetup -setdnsservers '\(service)' empty"
-            commands.append(command)
-            logger.info("Adding DNS reset for service \(service, privacy: .public)")
+            // Command to reset DNS for service
+            commands.append("/usr/sbin/networksetup -setdnsservers '\(service)' empty")
         }
-
-        let fullCommand = commands.joined(separator: " ; ")
         logger.info("Executing batched DNS reset.")
-
-        executeAdminScript(command: fullCommand, completion: completion)
+        executeAdminScript(commands: commands, completion: completion)
     }
 
     // Helper method to get DNS addresses without port specifications
@@ -342,35 +342,19 @@ class DNSManager {
 
     // Helper method to set standard DNS settings
     private func setStandardDNS(services: [String], servers: [String], completion: @escaping (Bool) -> Void) {
-        let dispatchGroup = DispatchGroup()
-        var allSucceeded = true
-
+        let dnsArgs = servers.joined(separator: " ")
+        logger.info("Setting DNS to \(dnsArgs, privacy: .public)")
+        var commands: [String] = []
         for service in services {
-            dispatchGroup.enter()
-
-            let dnsArgs = servers.joined(separator: " ")
-            let dnsCommand = "/usr/sbin/networksetup -setdnsservers '\(service)' \(dnsArgs)"
-            logger.info("Setting DNS for service \(service, privacy: .public) to \(dnsArgs, privacy: .public)")
-
-            executeAdminScript(command: dnsCommand) { [self] success in
-                if !success {
-                    allSucceeded = false
-                    logger.error("DNS apply failed for service \(service, privacy: .public)")
-                } else {
-                    logger.info("DNS applied for service \(service, privacy: .public)")
-                }
-                dispatchGroup.leave()
-            }
+            commands.append("/usr/sbin/networksetup -setdnsservers '\(service)' \(dnsArgs)")
         }
-
-        dispatchGroup.notify(queue: .main) {
-            completion(allSucceeded)
-        }
+        logger.info("Executing batched DNS set")
+        executeAdminScript(commands: commands, completion: completion)
     }
 
 
     func getCurrentDNSServers(completion: @escaping ([String]) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
             let task = Process()
             task.launchPath = "/usr/sbin/scutil"
             task.arguments = ["--dns"]
@@ -399,8 +383,9 @@ class DNSManager {
                     let orderedSet = NSOrderedSet(array: servers)
                     servers = orderedSet.array as! [String]
                 }
+                logger.info("Current DNS servers: \(servers.joined(separator: ", "), privacy: .public)")
             } catch {
-                self.logger.error("Error getting current DNS servers with scutil: \(String(describing: error), privacy: .public)")
+                logger.error("Error getting current DNS servers with scutil: \(String(describing: error), privacy: .public)")
             }
 
             DispatchQueue.main.async {
