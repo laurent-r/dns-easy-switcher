@@ -205,8 +205,8 @@ class DNSManager {
     private func executeAdminScript(command: String, completion: @escaping (Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let script = """
-            do shell script "\(command)" with administrator privileges with prompt "DNS Easy Switcher needs to modify network settings"
-            """
+                         do shell script "\(command)" with administrator privileges with prompt "DNS Easy Switcher needs to modify network settings"
+                         """
 
             var errorDict: NSDictionary?
             if let scriptObject = NSAppleScript(source: script) {
@@ -241,7 +241,7 @@ class DNSManager {
         }
 
         // For DNS servers with custom ports, we need to modify the resolver configuration
-            let resolverContent = createResolverContent(servers)
+        let resolverContent = createResolverContent(servers)
 
         let createDirCmd = "/bin/mkdir -p /etc/resolver"
         executeAdminScript(command: createDirCmd) { [self] dirSuccess in
@@ -253,16 +253,16 @@ class DNSManager {
 
             // Now write the resolver content
             let writeFileCmd = """
-            /usr/bin/tee /etc/resolver/custom > /dev/null <<'EOF'
-            \(resolverContent)
-            EOF
-            """
+                               /usr/bin/tee /etc/resolver/custom > /dev/null <<'EOF'
+                               \(resolverContent)
+                               EOF
+                               """
             self.executeAdminScript(command: writeFileCmd) { [self] fileSuccess in
                 guard fileSuccess else {
                     logger.error("Failed to write resolver configuration")
                     completion(false)
                     return
-        }
+                }
 
                 // Set permissions
                 let permCmd = "/bin/chmod 644 /etc/resolver/custom"
@@ -274,10 +274,10 @@ class DNSManager {
                     }
 
                     // Also set standard DNS servers to ensure proper resolution
-        let standardServers = self.formatDNSWithoutPorts(servers)
+                    let standardServers = self.formatDNSWithoutPorts(servers)
                     self.setStandardDNS(services: services, servers: standardServers, completion: completion)
                 }
-        }
+            }
         }
     }
 
@@ -354,12 +354,12 @@ class DNSManager {
 
             executeAdminScript(command: dnsCommand) { [self] success in
                 if !success {
-                        allSucceeded = false
-                        logger.error("DNS apply failed for service \(service, privacy: .public)")
-                    } else {
-                        logger.info("DNS applied for service \(service, privacy: .public)")
-                    }
-                    dispatchGroup.leave()
+                    allSucceeded = false
+                    logger.error("DNS apply failed for service \(service, privacy: .public)")
+                } else {
+                    logger.info("DNS applied for service \(service, privacy: .public)")
+                }
+                dispatchGroup.leave()
             }
         }
 
@@ -389,7 +389,7 @@ class DNSManager {
                         if trimmedLine.hasPrefix("nameserver[") {
                             if let separatorIndex = trimmedLine.firstIndex(of: ":") {
                                 let ip = trimmedLine.suffix(from: trimmedLine.index(after: separatorIndex))
-                                                  .trimmingCharacters(in: .whitespaces)
+                                    .trimmingCharacters(in: .whitespaces)
                                 return ip
                             }
                         }
