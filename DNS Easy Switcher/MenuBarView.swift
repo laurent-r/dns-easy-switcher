@@ -6,6 +6,7 @@
 //
 import SwiftUI
 import SwiftData
+import AppKit
 
 struct MenuBarView: View {
     @Environment(\.modelContext) private var modelContext
@@ -42,14 +43,16 @@ struct MenuBarView: View {
 
         let allPredefined = DNSManager.predefinedServers + DNSManager.getflixServers
         if let server = allPredefined.first(where: { $0.id == activeServerID }) {
-            let name = server.id.hasPrefix("getflix-") ? "GetFlix \(server.name)" : server.name
-            let servers = server.servers.joined(separator: " ")
-            return "\(name)\n\(servers)"
+            if DNSManager.shared.matchDNSServers(definition: server.servers, against: systemDNSServers) {
+                let name = server.id.hasPrefix("getflix-") ? "GetFlix \(server.name)" : server.name
+                return "\(name)\n\(server.servers.joined(separator: " "))"
+            }
         }
 
         if let server = customServers.first(where: { $0.id == activeServerID }) {
-            let servers = server.servers.joined(separator: " ")
-            return "\(server.name)\n\(servers)"
+            if DNSManager.shared.matchDNSServers(definition: server.servers, against: systemDNSServers) {
+                return "\(server.name)\n\(server.servers.joined(separator: " "))"
+            }
         }
 
         return "<Unknown DNS setting>\n\(systemDNSServers.joined(separator: " "))"
@@ -239,6 +242,9 @@ struct MenuBarView: View {
         }
         .onAppear {
             ensureSettingsExist()
+            fetchSystemDNSServers()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in
             fetchSystemDNSServers()
         }
     }

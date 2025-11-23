@@ -13,6 +13,7 @@ import LocalAuthentication
 class DNSManager {
     static let shared = DNSManager()
     private let logger = Logger(subsystem: "com.linfordsoftware.dnseasyswitcher", category: "DNSManager")
+    private let removeResolverConfigurationCommand = "/bin/rm -f /etc/resolver/custom"
 
     static let predefinedServers: [PredefinedDNSServer] = [
         PredefinedDNSServer(id: "cloudflare", name: "Cloudflare DNS", servers: [
@@ -207,7 +208,7 @@ class DNSManager {
             let script = """
                          do shell script "\(command)" with administrator privileges with prompt "DNS Easy Switcher needs to modify network settings"
                          """
-
+            self.logger.debug("Executing AppleScript:\n\(script, privacy: .public)")
             var errorDict: NSDictionary?
             if let scriptObject = NSAppleScript(source: script) {
                 scriptObject.executeAndReturnError(&errorDict)
@@ -239,51 +240,24 @@ class DNSManager {
         // Check if any server contains an IPv4 address with port specification
         let hasPort = servers.contains { $0.contains(".") && $0.contains(":") }
 
+        var commands: [String] = [removeResolverConfigurationCommand]
         // If no custom ports are specified, use the standard network setup method
         if !hasPort {
-            setStandardDNS(services: services, servers: servers, completion: completion)
+            setStandardDNS(previousCommands: commands, services: services, servers: servers, completion: completion)
             return
         }
 
         // For DNS servers with custom ports, we need to modify the resolver configuration
+        commands.append("/bin/mkdir -p /etc/resolver")
         let resolverContent = createResolverContent(servers)
-
-        let createDirCmd = "/bin/mkdir -p /etc/resolver"
-        executeAdminScript(command: createDirCmd) { [self] dirSuccess in
-            guard dirSuccess else {
-                logger.error("Failed to create resolver directory")
-                completion(false)
-                return
-            }
-
-            // Now write the resolver content
-            let writeFileCmd = """
-                               /usr/bin/tee /etc/resolver/custom > /dev/null <<'EOF'
-                               \(resolverContent)
-                               EOF
-                               """
-            self.executeAdminScript(command: writeFileCmd) { [self] fileSuccess in
-                guard fileSuccess else {
-                    logger.error("Failed to write resolver configuration")
-                    completion(false)
-                    return
-                }
-
-                // Set permissions
-                let permCmd = "/bin/chmod 644 /etc/resolver/custom"
-                self.executeAdminScript(command: permCmd) { [self] permSuccess in
-                    if !permSuccess {
-                        logger.error("Failed to set resolver file permissions")
-                        completion(false)
-                        return
-                    }
-
-                    // Also set standard DNS servers to ensure proper resolution
-                    let standardServers = self.formatDNSWithoutPorts(servers)
-                    self.setStandardDNS(services: services, servers: standardServers, completion: completion)
-                }
-            }
-        }
+        commands.append("""
+                        /usr/bin/tee /etc/resolver/custom > /dev/null <<'EOF'
+                        \(resolverContent)
+                        EOF
+                        """)
+        commands.append("/bin/chmod 644 /etc/resolver/custom")
+        let standardServers = self.formatDNSWithoutPorts(servers)
+        self.setStandardDNS(previousCommands: commands, services: services, servers: standardServers, completion: completion)
     }
 
     private func createResolverContent(_ servers: [String]) -> String {
@@ -313,8 +287,7 @@ class DNSManager {
         }
 
         var commands: [String] = []
-        // Command to remove any custom resolver configuration
-        commands.append("/bin/rm -f /etc/resolver/custom")
+        commands.append(removeResolverConfigurationCommand)
         for service in services {
             // Command to reset DNS for service
             commands.append("/usr/sbin/networksetup -setdnsservers '\(service)' empty")
@@ -341,7 +314,7 @@ class DNSManager {
     }
 
     // Helper method to set standard DNS settings
-    private func setStandardDNS(services: [String], servers: [String], completion: @escaping (Bool) -> Void) {
+    private func setStandardDNS(previousCommands: [String], services: [String], servers: [String], completion: @escaping (Bool) -> Void) {
         let dnsArgs = servers.joined(separator: " ")
         logger.info("Setting DNS to \(dnsArgs, privacy: .public)")
         var commands: [String] = []
@@ -352,6 +325,13 @@ class DNSManager {
         executeAdminScript(commands: commands, completion: completion)
     }
 
+
+    func matchDNSServers(definition: [String], against: [String]) -> Bool {
+        let actualDefinition = formatDNSWithoutPorts(definition)
+        let serversIPv4Only = actualDefinition.filter{!$0.contains(":")}
+        logger.debug("test equality of [\(definition.joined(separator: ", "), privacy: .public)] -> [\(serversIPv4Only.joined(separator: ", "), privacy: .public)] against [\(against.joined(separator: ", "), privacy: .public)]")
+        return serversIPv4Only == against
+    }
 
     func getCurrentDNSServers(completion: @escaping ([String]) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
