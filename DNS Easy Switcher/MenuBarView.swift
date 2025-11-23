@@ -32,12 +32,12 @@ struct MenuBarView: View {
     }
 
     private var dnsInfo: String {
+        if systemDNSServers.isEmpty {
+            return "<Could not retrieve DNS servers>"
+        }
+
         guard let activeServerID = activeServerID else {
-            if systemDNSServers.isEmpty {
-                return noOverrideLabel
-            } else {
-                return "\(noOverrideLabel)\n\(systemDNSServers.joined(separator: " "))"
-            }
+            return "\(noOverrideLabel)\n\(systemDNSServers.joined(separator: " "))"
         }
 
         let allPredefined = DNSManager.predefinedServers + DNSManager.getflixServers
@@ -52,7 +52,7 @@ struct MenuBarView: View {
             return "\(server.name)\n\(servers)"
         }
 
-        return "<Unknown DNS>"
+        return "<Unknown DNS setting>\n\(systemDNSServers.joined(separator: " "))"
     }
 
     var body: some View {
