@@ -307,35 +307,20 @@ class DNSManager {
             return
         }
 
-        // Remove any custom resolver configuration
-        let removeResolverCmd = "/bin/rm -f /etc/resolver/custom"
-
-        executeAdminScript(command: removeResolverCmd) { [self] _ in
-            // Continue with normal DNS reset regardless of resolver removal success
-        let dispatchGroup = DispatchGroup()
-        var allSucceeded = true
+        var commands: [String] = []
+        // Command to remove any custom resolver configuration
+        commands.append("/bin/rm -f /etc/resolver/custom")
 
         for service in services {
-            dispatchGroup.enter()
-
-                let command = "/usr/sbin/networksetup -setdnsservers '\(service)' empty"
-                logger.info("Resetting DNS for service \(service, privacy: .public)")
-
-                self.executeAdminScript(command: command) { [self] success in
-                    if !success {
-                        allSucceeded = false
-                        logger.error("DNS reset failed for service \(service, privacy: .public)")
-                    } else {
-                        logger.info("DNS reset for service \(service, privacy: .public)")
-                    }
-                    dispatchGroup.leave()
-                }
-            }
-
-            dispatchGroup.notify(queue: .main) {
-                completion(allSucceeded)
-            }
+            let command = "/usr/sbin/networksetup -setdnsservers '\(service)' empty"
+            commands.append(command)
+            logger.info("Adding DNS reset for service \(service, privacy: .public)")
         }
+
+        let fullCommand = commands.joined(separator: " ; ")
+        logger.info("Executing batched DNS reset.")
+
+        executeAdminScript(command: fullCommand, completion: completion)
     }
 
     // Helper method to get DNS addresses without port specifications
