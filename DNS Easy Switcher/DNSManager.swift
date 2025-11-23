@@ -241,7 +241,7 @@ class DNSManager {
         }
 
         // For DNS servers with custom ports, we need to modify the resolver configuration
-        let resolverContent = createResolverContent(servers)
+            let resolverContent = createResolverContent(servers)
 
         let createDirCmd = "/bin/mkdir -p /etc/resolver"
         executeAdminScript(command: createDirCmd) { [self] dirSuccess in
@@ -262,7 +262,7 @@ class DNSManager {
                     logger.error("Failed to write resolver configuration")
                     completion(false)
                     return
-                }
+        }
 
                 // Set permissions
                 let permCmd = "/bin/chmod 644 /etc/resolver/custom"
@@ -274,10 +274,10 @@ class DNSManager {
                     }
 
                     // Also set standard DNS servers to ensure proper resolution
-                    let standardServers = self.formatDNSWithoutPorts(servers)
+        let standardServers = self.formatDNSWithoutPorts(servers)
                     self.setStandardDNS(services: services, servers: standardServers, completion: completion)
                 }
-            }
+        }
         }
     }
 
@@ -368,6 +368,46 @@ class DNSManager {
         }
     }
 
+
+    func getCurrentDNSServers(completion: @escaping ([String]) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let task = Process()
+            task.launchPath = "/usr/sbin/scutil"
+            task.arguments = ["--dns"]
+
+            let pipe = Pipe()
+            task.standardOutput = pipe
+
+            var servers: [String] = []
+            do {
+                try task.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                if let output = String(data: data, encoding: .utf8) {
+                    let lines = output.components(separatedBy: .newlines)
+                    servers = lines.compactMap { line -> String? in
+                        let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+                        if trimmedLine.hasPrefix("nameserver[") {
+                            if let separatorIndex = trimmedLine.firstIndex(of: ":") {
+                                let ip = trimmedLine.suffix(from: trimmedLine.index(after: separatorIndex))
+                                                  .trimmingCharacters(in: .whitespaces)
+                                return ip
+                            }
+                        }
+                        return nil
+                    }
+                    // Remove duplicates
+                    let orderedSet = NSOrderedSet(array: servers)
+                    servers = orderedSet.array as! [String]
+                }
+            } catch {
+                self.logger.error("Error getting current DNS servers with scutil: \(String(describing: error), privacy: .public)")
+            }
+
+            DispatchQueue.main.async {
+                completion(servers)
+            }
+        }
+    }
 
     func clearDNSCache(completion: @escaping (Bool) -> Void) {
         let flushCommand = "dscacheutil -flushcache"

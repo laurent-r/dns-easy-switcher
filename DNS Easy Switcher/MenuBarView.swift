@@ -17,6 +17,9 @@ struct MenuBarView: View {
     @State private var pingResults: [DNSSpeedTester.PingResult] = []
     @State private var aboutWindowController: CustomSheetWindowController?
     @State private var windowController: CustomSheetWindowController?
+    @State private var systemDNSServers: [String] = []
+
+    let noOverrideLabel = "<No DNS Override>"
 
     private var activeServerID: String? {
         settings.first?.activeServerID
@@ -28,9 +31,41 @@ struct MenuBarView: View {
         case custom(CustomDNSServer)
     }
 
+    private var dnsInfo: String {
+        guard let activeServerID = activeServerID else {
+            if systemDNSServers.isEmpty {
+                return noOverrideLabel
+            } else {
+                return "\(noOverrideLabel)\n\(systemDNSServers.joined(separator: " "))"
+            }
+        }
+
+        let allPredefined = DNSManager.predefinedServers + DNSManager.getflixServers
+        if let server = allPredefined.first(where: { $0.id == activeServerID }) {
+            let name = server.id.hasPrefix("getflix-") ? "GetFlix \(server.name)" : server.name
+            let servers = server.servers.joined(separator: " ")
+            return "\(name)\n\(servers)"
+        }
+
+        if let server = customServers.first(where: { $0.id == activeServerID }) {
+            let servers = server.servers.joined(separator: " ")
+            return "\(server.name)\n\(servers)"
+        }
+
+        return "<Unknown DNS>"
+    }
+
     var body: some View {
         Group {
             VStack {
+                VStack {
+                    Text(dnsInfo)
+                        .font(.caption)
+                        .padding(.horizontal)
+                        .multilineTextAlignment(.center)
+                    Divider()
+                }
+
                 // No DNS Override Button
                 Button(action: {
                     if !isUpdating && !isSpeedTesting {
@@ -38,13 +73,14 @@ struct MenuBarView: View {
                         DNSManager.shared.disableDNS { success in
                             if success {
                                 updateActiveServer(id: nil)
+                                fetchSystemDNSServers()
                             }
                             isUpdating = false
                         }
                     }
                 }) {
                     HStack {
-                        Text("<No DNS Override>")
+                        Text(noOverrideLabel)
                         Spacer()
                         if activeServerID == nil {
                             Image(systemName: "checkmark")
@@ -203,6 +239,7 @@ struct MenuBarView: View {
         }
         .onAppear {
             ensureSettingsExist()
+            fetchSystemDNSServers()
         }
     }
 
@@ -280,6 +317,14 @@ struct MenuBarView: View {
         if settings.isEmpty {
             modelContext.insert(DNSSettings())
             try? modelContext.save()
+        }
+    }
+
+    private func fetchSystemDNSServers() {
+        DNSManager.shared.getCurrentDNSServers { servers in
+            DispatchQueue.main.async {
+                self.systemDNSServers = servers
+            }
         }
     }
 
