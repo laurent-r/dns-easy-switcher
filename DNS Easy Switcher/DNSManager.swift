@@ -290,7 +290,14 @@ class DNSManager {
         commands.append(removeResolverConfigurationCommand)
         for service in services {
             // Command to reset DNS for service
-            commands.append("/usr/sbin/networksetup -setdnsservers '\(service)' empty")
+            let sanitizedService = service.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Validate service name against a strict allowlist to prevent command injection.
+            let allowedChars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.-/")
+            if sanitizedService.isEmpty || sanitizedService.rangeOfCharacter(from: allowedChars.inverted) != nil {
+                logger.error("Invalid network service name encountered; skipping: \(service)")
+                continue
+            }
+            commands.append("/usr/sbin/networksetup -setdnsservers \"\(sanitizedService)\" empty")
         }
         logger.info("Executing batched DNS reset.")
         executeAdminScript(commands: commands, completion: completion)
